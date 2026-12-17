@@ -1,0 +1,85 @@
+theory Protocol1_Base
+begin
+builtins: asymmetric-encryption, hashing
+functions: sign/2, check/3, spk/1, tt/0
+equations: check(sign(m, sk), m, spk(sk)) = tt
+
+rule Setup_A:
+  let pke = pk(~xa_enc)
+      pks = spk(~xa_sig)
+  in
+  [ Fr(~xa_enc), Fr(~xa_sig) ]
+  --[ Setup_A($A) ]->
+  [ !PubEnc($A, pke), !PrivEnc($A, ~xa_enc),
+    !PubSig($A, pks), !PrivSig($A, ~xa_sig) ]
+
+rule Setup_B:
+  let pke = pk(~xb_enc)
+      pks = spk(~xb_sig)
+  in
+  [ Fr(~xb_enc), Fr(~xb_sig) ]
+  --[ Setup_B($B) ]->
+  [ !PubEnc($B, pke), !PrivEnc($B, ~xb_enc),
+    !PubSig($B, pks), !PrivSig($B, ~xb_sig) ]
+
+rule A_Record:
+  let ct = aenc(<~dataC, ~idC>, pkA)
+      h1 = h(~idC)
+      hs = h(<~dataC, ~idC>)
+      S1 = sign(<ct, h1>, ~xa_sig)
+  in
+  [ !PubEnc($A, pkA), !PrivSig($A, ~xa_sig),
+    Fr(~dataC), Fr(~idC) ]
+  --[ A_Record(~dataC, ~idC) ]->
+  [ !Ledger(ct, h1, hs, S1), Out(<ct, h1, hs, S1>) ]
+
+rule B_Request:
+  let ok1 = check(S1, <ct, h1>, pkA_sig)
+  in
+  [ !PubSig($A, pkA_sig), In(<ct, h1, hs, S1>) ]
+  --[ Eq(ok1, tt) ]->
+  [ Out(<$B, h1>) ]
+
+rule A_Approve:
+  let pt = adec(ct, ~xa_enc)
+      dataC = fst(pt)
+      idC = snd(pt)
+      ct2 = aenc(pt, pkB)
+      S2 = sign(<ct2, $B>, ~xa_sig)
+      c1 = h(idC)
+      c2 = h(pt)
+  in
+  [ !PrivEnc($A, ~xa_enc), !PrivSig($A, ~xa_sig),
+    !PubEnc($B, pkB), In(<$B, h1>), !Ledger(ct, h1, hs, S1) ]
+  --[ Eq(c1, h1), Eq(c2, hs), A_Approve(dataC, idC) ]->
+  [ Out(<ct2, S2, h1, hs>) ]
+
+rule B_Accept:
+  let pt = adec(ct2, ~xb_enc)
+      dataC = fst(pt)
+      idC = snd(pt)
+      ok2 = check(S2, <ct2, $B>, pkA_sig)
+      d1 = h(idC)
+      d2 = h(<dataC, idC>)
+  in
+  [ !PrivEnc($B, ~xb_enc), !PubSig($A, pkA_sig), In(<ct2, S2, h1, hs>) ]
+  --[ Eq(ok2, tt), Eq(d1, h1), Eq(d2, hs),
+      B_Accept(dataC, idC), Secret(dataC) ]->
+  []
+
+restriction Eq: "All x y #i. Eq(x,y) @ #i ==> x = y"
+
+lemma executability:
+  exists-trace
+  "Ex dataC idC #k. B_Accept(dataC, idC) @ #k"
+
+lemma secrecy_dataC:
+  "All dataC #i. Secret(dataC) @ #i ==> not (Ex #j. K(dataC) @ #j)"
+
+lemma secrecy_idC:
+  "All dataC idC #k. B_Accept(dataC, idC) @ #k ==> not (Ex #j. K(idC) @ #j)"
+
+lemma data_integrity:
+  "All dataC idC #k. B_Accept(dataC, idC) @ #k
+   ==> (Ex #j. A_Record(dataC, idC) @ #j & #j < #k)"
+end

@@ -1,0 +1,59 @@
+theory Protocol4_Base
+begin
+
+builtins: symmetric-encryption, hashing
+
+// Общий секретный ключ между A и B
+rule Setup_SharedKey:
+  [ Fr(~kab) ]
+  --[ Setup(~kab) ]->
+  [ !Shared($A, $B, ~kab), !Shared($B, $A, ~kab) ]
+
+// A записывает данные в реестр
+rule A_Record:
+  let m1 = senc(<~dataC, ~idC>, kab)
+      h1 = h(~idC)
+      hs = h(<~dataC, ~idC>)
+  in
+  [ !Shared($A, $B, kab), Fr(~dataC), Fr(~idC) ]
+  --[ A_Record(~dataC, ~idC) ]->
+  [ !Ledger(m1, h1, hs), Out(<m1, h1, hs>) ]
+
+// B запрашивает данные
+rule B_Request:
+  [ !Ledger(m1, h1, hs), !Shared($B, $A, kab) ]
+  --[ B_Request() ]->
+  [ Out(<$B, h1>) ]
+
+// Контракт отвечает B
+rule Contract_Reply:
+  [ In(<$B, h1>), !Ledger(m1, h1, hs) ]
+  --[ Contract_Reply() ]->
+  [ Out(<m1, h1, hs>) ]
+
+// B принимает и расшифровывает данные
+rule B_Accept:
+  let pt = sdec(m1, kab)
+      dataC = fst(pt)
+      idC = snd(pt)
+  in
+  [ !Shared($B, $A, kab), In(<m1, h1, hs>) ]
+  --[ Eq(h(idC), h1), Eq(h(<dataC, idC>), hs), B_Accept(dataC, idC), Secret(dataC) ]->
+  []
+
+// Ограничение: равенство хешей означает равенство аргументов
+restriction Eq: "All x y #i. Eq(x,y) @ i ==> x = y"
+
+// Леммы
+lemma executability:
+  exists-trace
+  "Ex dataC idC #k. B_Accept(dataC, idC) @ k"
+
+lemma secrecy_dataC:
+  "All dataC #i. Secret(dataC) @ i ==> not (Ex #j. K(dataC) @ j)"
+
+lemma authenticity:
+  "All dataC idC #k. B_Accept(dataC, idC) @ k
+     ==> (Ex #j. A_Record(dataC, idC) @ j & j < k)"
+
+end

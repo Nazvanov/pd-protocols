@@ -1,0 +1,49 @@
+theory Protocol4_Replay
+begin
+
+builtins: symmetric-encryption, hashing
+
+rule Setup_SharedKey:
+  [ Fr(~kab) ]
+  --[ Setup(~kab) ]->
+  [ !Shared($A, $B, ~kab), !Shared($B, $A, ~kab) ]
+
+rule A_Record:
+  let m1 = senc(<~dataC, ~idC>, kab)
+      h1 = h(~idC)
+      hs = h(<~dataC, ~idC>)
+  in
+  [ !Shared($A, $B, kab), Fr(~dataC), Fr(~idC) ]
+  --[ A_Record(~dataC, ~idC) ]->
+  [ !Ledger(m1, h1, hs), Out(<m1, h1, hs>) ]
+
+rule B_Request:
+  [ !Ledger(m1, h1, hs), !Shared($B, $A, kab) ]
+  --[ B_Request() ]->
+  [ Out(<$B, h1>) ]
+
+rule Contract_Reply:
+  [ In(<$B, h1>), !Ledger(m1, h1, hs) ]
+  --[ Contract_Reply() ]->
+  [ Out(<m1, h1, hs>) ]
+
+rule B_Accept:
+  let pt = sdec(m1, kab)
+      dataC = fst(pt)
+      idC = snd(pt)
+  in
+  [ !Shared($B, $A, kab), In(<m1, h1, hs>) ]
+  --[ Eq(h(idC), h1), Eq(h(<dataC, idC>), hs), B_Accept(dataC, idC) ]->
+  []
+
+restriction Eq: "All x y #i. Eq(x,y) @ i ==> x = y"
+
+// Лемма: каждый B_Accept должен соответствовать уникальному A_Record (защита от replay)
+lemma injective_authenticity:
+  all-traces
+  "∀ dataC idC #k.
+     (B_Accept(dataC, idC) @ #k) ⇒
+     (∃ #j. A_Record(dataC, idC) @ #j ∧ #j < #k ∧
+      (∀ #k2. (B_Accept(dataC, idC) @ #k2) ⇒ #k = #k2))"
+
+end
